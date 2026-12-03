@@ -1400,7 +1400,7 @@ generate_filter_proc :: ($filter_code: Code) -> Filter_Proc #expand {
 //       As it stands now, we are just retuning a null filter proc pointer, which means we silently just do nothing when the user provides invalid filter_code.
 generate_filter_proc_code :: (filter_code: Code) -> Code #compile_time {
     push_allocator(temp);
-    // auto_release_temp();
+    auto_release_temp();
     
     filter_code_root := compiler_get_nodes(filter_code);
     
@@ -1476,6 +1476,23 @@ get_extracted_expression_by_name :: (match_expression: *Match_Expression, name: 
     return null;
 }
 
+This_Module :: #this;
+
+// Everthing in this struct gets exposed to all generated filter procs.
+Filter_Proc_Context :: struct {
+    __This_Module__ :: This_Module;
+    
+    using,only(
+        is_cast, 
+        is_integer, 
+        is_float, 
+        ident_begins_with,
+    ) __This_Module__;
+}
+
+Filter_Proc :: #type (*Match_Expression, *Code_Node) -> bool;
+
+
 /*
     TODO: make the following usage example work
           will require lambda nonsense, and the abilty to attach an Any as the insert expression rather than code nodes
@@ -1492,22 +1509,6 @@ get_extracted_expression_by_name :: (match_expression: *Match_Expression, name: 
         
     }
 */
-
-This_Module :: #this;
-
-// Everthing in this struct gets exposed to all generated filter procs.
-Filter_Proc_Context :: struct {
-    __This_Module__ :: This_Module;
-    
-    using,only(
-        is_cast, 
-        is_integer, 
-        is_float, 
-        ident_begins_with,
-    ) __This_Module__;
-}
-
-Filter_Proc :: #type (*Match_Expression, *Code_Node) -> bool;
 
 
 #import "Print_Vars";

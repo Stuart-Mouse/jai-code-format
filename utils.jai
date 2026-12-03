@@ -48,7 +48,7 @@ make_procedure_call :: (procedure_expression: *Code_Node, arguments: ..Code_Argu
     return call;
 }
 
-make_block :: (statements: ..*Code_Node, info := Code_Block.{ block_type = .IMPERATIVE }) -> *Code_Block {
+make_block :: (statements: ..*Code_Node, info := Code_Block.{ block_type = .IMPERATIVE, node_flags = .IS_PARENTHESIZED }) -> *Code_Block {
     block := New(Code_Block);
     block.* = info;
     block.statements = array_copy(statements);
@@ -129,6 +129,14 @@ make_cast :: (target_type: *Code_Type_Instantiation, expression: *Code_Node) -> 
     code_cast.target_type = target_type;
     code_cast.expression  = expression;
     return code_cast;
+}
+
+make_ifx_1 :: (then_block: *Code_Block, flags: type_of(Code_If.if_flags) = 0) -> *Code_If {
+    code := New(Code_If);
+    code.condition  = make_integer_literal(1);
+    code.then_block = then_block;
+    code.if_flags   = flags | .IS_IFX;
+    return code;
 }
 
 make_if :: (condition: *Code_Node, then_block: *Code_Block, else_block: *Code_Block, flags: type_of(Code_If.if_flags)) -> *Code_If {
@@ -412,11 +420,14 @@ ident_begins_with :: (code: *Code_Node, prefix: string) -> bool {
 Validate_Quick_Lambda_Flags :: enum_flags {
     MAKE_RETURN_EXPLICIT;
     REMOVE_RETURN;
+    PARENTHESIZE_BODY_BLOCK;
     
     NONE :: 0;
 }
 
-validate_quick_lambda :: (code: *Code_Node, flags := Validate_Quick_Lambda_Flags.MAKE_RETURN_EXPLICIT) -> (header: *Code_Procedure_Header, body_block: *Code_Block) #compile_time {
+DEFAULT_VALIDATE_QUICK_LAMBDA_FLAGS :: Validate_Quick_Lambda_Flags.MAKE_RETURN_EXPLICIT | .PARENTHESIZE_BODY_BLOCK;
+
+validate_quick_lambda :: (code: *Code_Node, flags := DEFAULT_VALIDATE_QUICK_LAMBDA_FLAGS) -> (header: *Code_Procedure_Header, body_block: *Code_Block) #compile_time {
     header := code.(*Code_Procedure_Header);
     
     if header.kind != .PROCEDURE_HEADER || !(header.procedure_flags & .QUICK) {
@@ -432,13 +443,19 @@ validate_quick_lambda :: (code: *Code_Node, flags := Validate_Quick_Lambda_Flags
     
     body_block       := header.body_or_null.block;
     return_statement := body_block.statements[body_block.statements.count-1].(*Code_Return);
-    assert(return_statement.kind == .RETURN); 
-    assert(return_statement.arguments_unsorted.count == 1); 
+    if return_statement.kind == .RETURN {
+        assert(return_statement.arguments_unsorted.count == 1); 
+        
+        if flags & .REMOVE_RETURN {
+            body_block.statements[body_block.statements.count-1] = return_statement.arguments_unsorted[0].expression;
+        } else if flags & .MAKE_RETURN_EXPLICIT {
+            return_statement.return_flags &= ~.AUTO_INSERTED_FOR_QUICK_LAMBDA;
+        }
+    }
+    // TODO: Perhaps we should do something more when the final statement is not a return, or at least log some kind of warning? I'm not sure...
     
-    if flags & .REMOVE_RETURN {
-        body_block.statements[body_block.statements.count-1] = return_statement.arguments_unsorted[0].expression;
-    } else if flags & .MAKE_RETURN_EXPLICIT {
-        return_statement.return_flags &= ~.AUTO_INSERTED_FOR_QUICK_LAMBDA;
+    if flags & .PARENTHESIZE_BODY_BLOCK {
+        body_block.node_flags |= .IS_PARENTHESIZED;
     }
     
     return header, body_block;
