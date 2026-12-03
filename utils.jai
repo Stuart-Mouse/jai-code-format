@@ -10,11 +10,11 @@ make_ident :: (name: string, flags: type_of(Code_Ident.flags) = xx 0) -> *Code_I
     return ident;
 }
 
-make_binary_operator :: (operator_type: Operator_Type, lhs: *Code_Node, rhs: *Code_Node, flags: Code_Binary_Operator.Flags = xx 0) -> *Code_Binary_Operator {
+make_binary_operator :: (operator_type: Operator_Type, left: *Code_Node, right: *Code_Node, flags: Code_Binary_Operator.Flags = xx 0) -> *Code_Binary_Operator {
     code_operator := New(Code_Binary_Operator);
     code_operator.operator_type = operator_type;
-    code_operator.left  = lhs;
-    code_operator.right = rhs;
+    code_operator.left  = left;
+    code_operator.right = right;
     return code_operator;
 }
 
@@ -52,6 +52,15 @@ make_block :: (statements: ..*Code_Node, info := Code_Block.{ block_type = .IMPE
     block := New(Code_Block);
     block.* = info;
     block.statements = array_copy(statements);
+    return block;
+}
+
+make_empty_block :: (info := Code_Block.{ block_type = .IMPERATIVE, node_flags = .IS_PARENTHESIZED }, alloc_statements := 0) -> *Code_Block {
+    block := New(Code_Block);
+    block.* = info;
+    if alloc_statements {
+        block.statements = NewArray(alloc_statements, *Code_Node);
+    }
     return block;
 }
 
@@ -126,8 +135,12 @@ make_type_inst_pointer_to :: (pointer_to: *Code_Type_Instantiation) -> *Code_Typ
 
 make_cast :: (target_type: *Code_Type_Instantiation, expression: *Code_Node) -> *Code_Cast {
     code_cast := New(Code_Cast);
-    code_cast.target_type = target_type;
     code_cast.expression  = expression;
+    if target_type {
+        code_cast.target_type = target_type;
+    } else {
+        code_cast.cast_flags |= .IS_AUTO;
+    }
     return code_cast;
 }
 
@@ -176,7 +189,7 @@ make_array_literal :: (element_type: *Code_Type_Instantiation, array_members: []
     return literal;
 }
 
-make_type_of :: (expression: *Code_Node) {
+make_type_of :: (expression: *Code_Node) -> *Code_Expression_Query {
     code_expression_query := New(Code_Expression_Query);
     code_expression_query.query_kind = .TYPE_OF;
     code_expression_query.expression_to_query = expression;
