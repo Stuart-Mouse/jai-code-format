@@ -25,12 +25,16 @@ make_unary_operator :: (operator_type: Operator_Type, expression: *Code_Node) ->
     return code_operator;
 }
 
-make_dot_dereference :: (lhs: *Code_Node, member_name: string) -> *Code_Binary_Operator {
-    return make_binary_operator(#char ".", lhs, make_ident(member_name));
+make_pointer_to :: (subexpression: *Code_Node) -> *Code_Unary_Operator {
+    return make_unary_operator(#char "*", subexpression);
 }
 
-make_assignment :: (lhs: *Code_Node, rhs: *Code_Node) -> *Code_Binary_Operator {
-    return make_binary_operator(#char "=", lhs, rhs);
+make_dot_dereference :: (left: *Code_Node, member_name: string) -> *Code_Binary_Operator {
+    return make_binary_operator(#char ".", left, make_ident(member_name));
+}
+
+make_assignment :: (left: *Code_Node, right: *Code_Node) -> *Code_Binary_Operator {
+    return make_binary_operator(#char "=", left, right);
 }
 
 
@@ -55,9 +59,32 @@ make_block :: (statements: ..*Code_Node, info := Code_Block.{ block_type = .IMPE
     return block;
 }
 
-make_empty_block :: (info := Code_Block.{ block_type = .IMPERATIVE, node_flags = .IS_PARENTHESIZED }, alloc_statements := 0) -> *Code_Block {
+make_block :: (
+    statements: [] *Code_Node = .[],
+    block_type       := Code_Block.block_type.IMPERATIVE, 
+    block_flags      := cast(type_of(Code_Block.block_flags)) 0, 
+    node_flags       := Code_Node.node_flags.IS_PARENTHESIZED, 
+) -> *Code_Block {
     block := New(Code_Block);
-    block.* = info;
+    block.block_type  = block_type;
+    block.block_flags = block_flags;
+    block.node_flags  = node_flags;
+    if statements {
+        block.statements  = array_copy(statements);
+    }
+    return block;
+}
+
+make_empty_block :: (
+    alloc_statements := 0,
+    block_type       := Code_Block.block_type.IMPERATIVE, 
+    block_flags      := cast(type_of(Code_Block.block_flags)) 0, 
+    node_flags       := Code_Node.node_flags.IS_PARENTHESIZED,
+) -> *Code_Block {
+    block := New(Code_Block);
+    block.block_type  = block_type;
+    block.block_flags = block_flags;
+    block.node_flags  = node_flags;
     if alloc_statements {
         block.statements = NewArray(alloc_statements, *Code_Node);
     }
@@ -87,6 +114,9 @@ make_declaration_from_code :: (name: string, type_inst := #code,null, expression
     return declaration;
 }
 
+make_constant_declaration :: (name: string, expression: *Code_Node = null, flags: type_of(Code_Declaration.flags) = xx 0) -> *Code_Declaration {
+    return make_declaration(name, expression = expression, flags | .IS_CONSTANT);
+}
 
 make_type_inst_from_code :: (type_valued_expression: Code) -> *Code_Type_Instantiation {
     type_inst := New(Code_Type_Instantiation);
@@ -184,7 +214,11 @@ make_array_literal :: (element_type: *Code_Type_Instantiation, array_members: []
     literal := New(Code_Literal);
     literal.value_type = .ARRAY;
     literal.array_literal_info = New(Code_Array_Literal_Info);
-    literal.array_literal_info.element_type  = element_type;
+    if element_type {
+        literal.array_literal_info.element_type  = element_type;
+    } else {
+        literal.array_literal_info.array_literal_flags |= .WAS_UNTYPED;
+    }
     literal.array_literal_info.array_members = array_members;
     return literal;
 }
@@ -214,7 +248,20 @@ make_float64_literal :: (v: float64) -> *Code_Literal {
 
 make_return :: (return_values: ..Code_Argument) -> *Code_Return {
     return_statement := New(Code_Return);
-    return_statement.arguments_unsorted = return_values;
+    if return_values {
+        return_statement.arguments_unsorted = return_values;
+    }
+    return return_statement;
+}
+
+make_return :: (return_values: ..*Code_Node) -> *Code_Return {
+    return_statement := New(Code_Return);
+    if return_values {
+        return_statement.arguments_unsorted = NewArray(return_values.count, Code_Argument);
+        for *argument, index: return_statement.arguments_unsorted {
+            argument.* = .{ expression = return_values[index] };
+        }
+    }
     return return_statement;
 }
 
@@ -224,18 +271,24 @@ make_directive_code :: (expression: *Code_Node) -> *Code_Directive_Code {
     return code;
 }
 
-make_procedure_header :: (info: Code_Procedure_Header, body_block: *Code_Block = null) -> *Code_Procedure_Header {
+make_procedure_header :: (info: Code_Procedure_Header, body: *Code_Procedure_Body = null, block: *Code_Block = null) -> *Code_Procedure_Header {
     header := New(Code_Procedure_Header);
     header.* = info;
     
-    if body_block {
-        body := New(Code_Procedure_Body);
-        body.header = header;
-        body.block  = body_block;
+    // strip any weird flags that user may have set incorrectly or copied accidentally
+    // header.procedure_flags &= ~(.TYPE_ONLY);
+    
+    if block != null {
+        // If a body block was given, but no body, then we need to allocate a body to connect the header and block.
+        if body == null {
+            body = New(Code_Procedure_Body);
+        }
+        body.block  = block;
+    }
+    
+    if body != null {
         header.body_or_null = body;
-        
-        // strip any weird flags that user may have set incorrectly or copied accidentally
-        header.procedure_flags &= ~(.TYPE_ONLY);
+        body.header = header;
     }
     
     return header;
@@ -249,11 +302,16 @@ New :: ($T: Type, $initial: T) -> *T #expand {
 }
 
 
+link_struct_body :: (code_struct: *Code_Struct, body: *Code_Block) {
+    body.belongs_to_struct = code_struct;
+    code_struct.block = body;
+}
+
 
 
 
 get_location :: (code: *Code_Node) -> Source_Code_Location {
-    return .{
+    return ifx code then Source_Code_Location.{
         fully_pathed_filename = ifx code.enclosing_load then code.enclosing_load.fully_pathed_filename,
         line_number = code.l0,
         character_number = code.c0,
