@@ -295,9 +295,9 @@ make_procedure_header :: (info: Code_Procedure_Header, body: *Code_Procedure_Bod
 }
 
 // maybe this should go in a different module, but this is where it is most useful for now, due to the amount of code node allocations we do.
-New :: ($T: Type, $initial: T) -> *T #expand {
+NewCopy :: ($T: Type, from: T) -> *T #expand {
     memory := alloc(size_of(T));
-    memory.(*T).* = initial;
+    memory.(*T).* = from;
     return memory.(*T);
 }
 
