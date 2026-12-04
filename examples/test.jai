@@ -4,7 +4,7 @@
 #import "String";
 #import "Compiler";
 
-#import "Utils";
+// #import "Utils";
 #import "Code_Format";
 Program_Print :: #import "Program_Print";
 
@@ -265,7 +265,7 @@ echo :: (value: $T) -> T {
 }
 
 print_eval :: ($code: Code) #expand {
-    expression := #run,stallable sprintx(compiler_get_nodes(code));
+    expression := #run,stallable sprint_code(compiler_get_nodes(code));
     value := #insert code;
     print("% -> %\n", expression, value);
 }

@@ -230,11 +230,11 @@ format_code :: ($code: Code, $format_rules: ..Code_Format_Rule, $code_to_copy_sc
     
     #if DEBUG {
         print("%:%,%: format_code input:\n\n", location.fully_pathed_filename, location.line_number, location.character_number);
-        write_string(sprintx(nodes,, temp));
+        write_string(sprint_code(nodes,, temp));
         write_string("\n\n");
         
         print("%:%,%: format_code returned:\n\n", location.fully_pathed_filename, location.line_number, location.character_number);
-        write_string(sprintx(result,, temp));
+        write_string(sprint_code(result,, temp));
         write_string("\n\n");
     }
     
@@ -260,7 +260,7 @@ format_code_to_nodes :: ($code: Code, format_rules: ..Node_Format_Rule, allocato
     
     #if DEBUG {
         print("%:%,%: format_code returned:\n\n", location.fully_pathed_filename, location.line_number, location.character_number);
-        write_string(sprintx(nodes,, temp));
+        write_string(sprint_code(nodes,, temp));
         write_string("\n\n");
     }
     
@@ -738,11 +738,11 @@ create_replacement_nodes :: (formatter: *Code_Formatter, expression: *Code_Node,
         //       I would like to log the replacements for even simple formats when modifying the input code, but the result can be very spammy.
         //       And if we are replacing subexpressions in the insert expression, that should be logged differently.
         
-        debug_log("Replacing subexpression % (%) with % (%)", expression, sprintx(expression), result, sprintx(result));
-        debug_log("    Rule matched: (%) -> (%)", sprintx(rule.match_expression.expression), sprintx(rule.insert_expression));
+        debug_log("Replacing subexpression % (%) with % (%)", expression, sprint_code(expression), result, sprint_code(result));
+        debug_log("    Rule matched: (%) -> (%)", sprint_code(rule.match_expression.expression), sprint_code(rule.insert_expression));
         for rule.match_expression.wildcards {
             if it.pending_match {
-                debug_log("%: %", it.ident.name, sprintx(it.pending_match));
+                debug_log("%: %", it.ident.name, sprint_code(it.pending_match));
             }
         }
     } else {
@@ -881,12 +881,6 @@ copy_to_pool :: inline (formatter: *Code_Formatter, array: []$T) -> []T {
     copy := alloc(array.count * ELEMENT_SIZE,, get_allocator(formatter));
     memcpy(copy, array.data, array.count * ELEMENT_SIZE);
     return ([]T).{ count = array.count, data = copy };
-}
-
-sprintx :: (root: *Code_Node) -> string {
-    debug_builder: String_Builder;
-    Program_Print.print_expression(*debug_builder, root);
-    return builder_to_string(*debug_builder);
 }
 
 Code_Walk_Write_Mode :: enum {
