@@ -813,7 +813,7 @@ get_type_for_node_kind :: (kind: Code_Node.Kind) -> Type {
       case .COMPOUND_DECLARATION;        type = Code_Compound_Declaration;
       case .ASM;                         type = Code_Asm;
       case .DIRECTIVE_INSERT;            type = Code_Directive_Insert;
-      case .DIRECTIVE_PLACE;             //type = Code_Directive_Place;
+      // case .DIRECTIVE_PLACE;             //type = Code_Directive_Place;
       case .DIRECTIVE_MODULE_PARAMETERS; type = Code_Directive_Module_Parameters;
       case .NOTE;                        type = Code_Note;
       case .DIRECTIVE_WILDCARD;          type = Code_Directive_Wildcard;
@@ -822,7 +822,10 @@ get_type_for_node_kind :: (kind: Code_Node.Kind) -> Type {
       case .DECLARATION;                 type = Code_Declaration;
       case .DIRECTIVE_MODIFY;            type = Code_Directive_Modify;
       case .EXTRACT;                     type = Code_Extract;
-      case .DIRECTIVE_SCOPE;             type = Code_Directive_Scope;
+      case .DIRECTIVE_SET_SCOPE;         type = Code_Directive_Set_Scope;
+      case .DIRECTIVE_GET_SCOPE;         type = Code_Directive_Get_Scope;
+      case .DIRECTIVE_BIND_SCOPE;        type = Code_Directive_Bind_Scope;
+      case .TAGGED_UNION_BINDING;        type = Code_Node; // There is currently no Code_Tagged_Union_Binding, but that sounds exciting!
       case .MAKE_VARARGS;                type = Code_Make_Varargs;
       case .DIRECTIVE_POKE_NAME;         type = Code_Directive_Poke_Name;
       case .DIRECTIVE_LOAD;              type = Code_Directive_Load;
