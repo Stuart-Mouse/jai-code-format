@@ -162,7 +162,7 @@ Code_Format_Rule :: struct {
     Because of the code generation involved, we have to do a value back on code_format_rule.
     This is why init_extracted_expressions is factored out to its own separate helper procedure; we want to minimize the additional work the compiler has to do each time this macro is called.
 */
-create_node_format_rule :: (formatter: *Code_Formatter, $code_format_rule: Code_Format_Rule) -> Node_Format_Rule #expand {
+create_node_format_rule :: (formatter: *Code_Formatter, $code_format_rule: Code_Format_Rule, $caller_scope: Scope) -> Node_Format_Rule #expand {
     node_rule: Node_Format_Rule;
     
     node_rule.match_expression = create_match_expression(formatter, compiler_get_nodes(code_format_rule.match));
@@ -171,7 +171,7 @@ create_node_format_rule :: (formatter: *Code_Formatter, $code_format_rule: Code_
     node_rule.insert_expression = compiler_get_nodes(code_format_rule.insert);
     
     // NOTE: This call to generate_filter_proc is the reason why code_format_rule must be constant.
-    node_rule.match_expression.filter = generate_filter_proc(#run code_format_rule.filter);
+    node_rule.match_expression.filter = #bake_arguments filter_proc(filter_code = #run code_format_rule.filter, scope = caller_scope);
     
     return node_rule;
 }
@@ -207,47 +207,49 @@ create_match_expression :: (formatter: *Code_Formatter, expression: *Code_Node) 
     return match_expression;
 }
 
-format_code :: ($code: Code, $format_rules: ..Code_Format_Rule, $code_to_copy_scope_from := #caller_code, $location := #caller_location) -> Code #compile_time {
-    memory_pool: Flat_Pool;
-    defer fini(*memory_pool);
-    allocator := Allocator.{ flat_pool_allocator_proc, *memory_pool };
-    
-    formatter: Code_Formatter;
-    formatter.allocator = allocator;
-    
-    formatter.format_rules = NewArray(format_rules.count, Node_Format_Rule,, get_allocator(*formatter));
-    // TODO: Try and make this into a code insert rather than a string insert.
-    #insert -> string {
-        builder: String_Builder;
-        for 0..format_rules.count-1 {
-            print(*builder, "formatter.format_rules[%1] = create_node_format_rule(*formatter, format_rules[%1]);", it);
-        }
-        return builder_to_string(*builder);
-    }
-    
-    nodes := compiler_get_nodes(code);
-    result := format_code(*formatter, nodes);
-    
-    #if DEBUG {
-        print("%:%,%: format_code input:\n\n", location.fully_pathed_filename, location.line_number, location.character_number);
-        write_string(sprint_code(nodes,, temp));
-        write_string("\n\n");
+format_code :: ($code: Code, $format_rules: ..Code_Format_Rule, $code_to_copy_scope_from := #caller_code, $location := #caller_location, $caller_scope := #scope_caller) -> Code #expand #compile_time {
+    return,macro_constant #run,stallable -> Code {
+        memory_pool: Flat_Pool;
+        defer fini(*memory_pool);
+        allocator := Allocator.{ flat_pool_allocator_proc, *memory_pool };
         
-        print("%:%,%: format_code returned:\n\n", location.fully_pathed_filename, location.line_number, location.character_number);
-        write_string(sprint_code(result,, temp));
-        write_string("\n\n");
-    }
-    
-    for rule, rule_index: formatter.format_rules {
-        if rule.match_expression.matched.count > 0 {
-            log("Matches found for rule %:", rule_index);
-            for rule.match_expression.matched {
-                log("% (%)", it.expression, it.expression.kind);
+        formatter: Code_Formatter;
+        formatter.allocator = allocator;
+        
+        formatter.format_rules = NewArray(format_rules.count, Node_Format_Rule,, get_allocator(*formatter));
+        // TODO: Try and make this into a code insert rather than a string insert.
+        #insert -> string {
+            builder: String_Builder;
+            for 0..format_rules.count-1 {
+                print(*builder, "formatter.format_rules[%1] = create_node_format_rule(*formatter, format_rules[%1], caller_scope);\n", it);
+            }
+            return builder_to_string(*builder);
+        }
+        
+        nodes := compiler_get_nodes(code);
+        result := format_code(*formatter, nodes);
+        
+        #if DEBUG {
+            print("%:%,%: format_code input:\n\n", location.fully_pathed_filename, location.line_number, location.character_number);
+            write_string(sprint_code(nodes,, temp));
+            write_string("\n\n");
+            
+            print("%:%,%: format_code returned:\n\n", location.fully_pathed_filename, location.line_number, location.character_number);
+            write_string(sprint_code(result,, temp));
+            write_string("\n\n");
+        }
+        
+        for rule, rule_index: formatter.format_rules {
+            if rule.match_expression.matched.count > 0 {
+                log("Matches found for rule %:", rule_index);
+                for rule.match_expression.matched {
+                    log("% (%)", it.expression, it.expression.kind);
+                }
             }
         }
-    }
     
-    return compiler_get_code(result, code_to_copy_scope_from);
+        return compiler_get_code(result, code_to_copy_scope_from);
+    };
 }
 
 format_code_to_nodes :: ($code: Code, format_rules: ..Node_Format_Rule, allocator: Allocator, $location := #caller_location) -> *Code_Node #compile_time {
@@ -336,7 +338,7 @@ match_code :: (formatter: *Code_Formatter, match_expression: *Match_Expression, 
     }
     
     get_code_and_match_as :: ($T: Type) -> *T, *T #expand {
-        if code_to_match.kind != code.kind  `return false;
+        if code_to_match.kind != code.kind  return,invoker false;
         return code.(*T), code_to_match.(*T);
     }
     
@@ -346,6 +348,11 @@ match_code :: (formatter: *Code_Formatter, match_expression: *Match_Expression, 
     }
     
     if #complete code.kind == {
+        // TODO: 
+      case .TAGGED_UNION_BINDING;
+      case .DIRECTIVE_BIND_SCOPE;
+      case .DIRECTIVE_GET_SCOPE;
+    
       case .IDENT;
         // log("checking for match on identifier: %", code.(*Code_Ident).name);
         // log("code_to_match: %", code_to_match.*);
@@ -690,8 +697,8 @@ match_code :: (formatter: *Code_Formatter, match_expression: *Match_Expression, 
       
       case .DIRECTIVE_MODULE_PARAMETERS;
       case .DIRECTIVE_WILDCARD; // Not implemented in the language.
-      case .DIRECTIVE_SCOPE;    
-      case .DIRECTIVE_PLACE;    // Will be removed soon.
+      case .DIRECTIVE_SET_SCOPE;    
+      // case .DIRECTIVE_PLACE;    // Will be removed soon.
       case .TYPE_DEFINITION;
       case .PLACEHOLDER;        // We aren't given the identifier.
       case .PROCEDURE_BODY;
@@ -954,7 +961,7 @@ walk_nodes :: (
             return_code, new := on_return(formatter, result, user_data);
             if #complete return_code == {
               case .CONTINUE;   // no op
-              case .ERROR;      `return null;
+              case .ERROR;      return,invoker null;
               case .RETURN;
                 result = xx new;
             }
@@ -963,7 +970,7 @@ walk_nodes :: (
         #if write_mode == {
           case .MODIFY_IN_PLACE;
             ensure_correctness(result);
-            `return result;
+            return,invoker result;
             
           case .COPY_ON_WRITE;
             // debug_log("Checking result for modifications on return:");
@@ -975,12 +982,12 @@ walk_nodes :: (
                 // debug_log("Result was modified, returning new code.");
                 result = copy_to_pool(formatter, result);
                 ensure_correctness(result);
-                `return result;
+                return,invoker result;
             }
         }
         
         // Otherwise, return the original code node.
-        `return code;
+        return,invoker code;
     }
     
     // macro to help with arrays of nodes, where we only want to create a copy of the array if we are actually going to modify it.
@@ -1016,6 +1023,12 @@ walk_nodes :: (
     }
     
     if #complete code.kind == {
+        // TODO:
+      case .TAGGED_UNION_BINDING;
+      case .DIRECTIVE_BIND_SCOPE;
+      case .DIRECTIVE_GET_SCOPE;
+        
+        
       case .BLOCK;
         code_block := __get_as(code, Code_Block);
         assert(code_block.block_type == .IMPERATIVE);
@@ -1305,10 +1318,10 @@ walk_nodes :: (
         
       // nodes I don't know how to handle at the moment:
         
-      case .DIRECTIVE_PLACE; // Will be removed soon, probably.
+      // case .DIRECTIVE_PLACE; // Will be removed soon, probably.
       case .DIRECTIVE_WILDCARD;
       case .DIRECTIVE_LIBRARY;
-      case .DIRECTIVE_SCOPE;
+      case .DIRECTIVE_SET_SCOPE;
         
       case .PLACEHOLDER;    
         // We are not given the code ident for some reason?
@@ -1383,86 +1396,84 @@ ensure_correctness :: (node: *Code_Node) {
     }
 }
 
-generate_filter_proc :: ($filter_code: Code) -> Filter_Proc #expand {
-    #insert,scope(filter_code) #code
-    using struct #type_info_none {
-        internal :: ($filter_code: Code, using $__Filter_Proc_Context__: Type) -> __Filter_Proc_Context__.__This_Module__.Filter_Proc #expand {
-            return #insert #run __This_Module__.generate_filter_proc_code(filter_code);
-        }
-    };
-    return internal(filter_code, Filter_Proc_Context);
+// generate_filter_proc :: ($filter_code: Code) -> Filter_Proc #expand {
+//     #insert,scope(filter_code) #code
+//     using struct #type_info_none {
+//         internal :: ($filter_code: Code, using $__Filter_Proc_Context__: Type) -> __Filter_Proc_Context__.__This_Module__.Filter_Proc #expand {
+//             return #insert #run __This_Module__.generate_filter_proc_code(filter_code);
+//         }
+//     };
+//     return internal(filter_code, Filter_Proc_Context);
+// }
+
+
+filter_proc :: ($filter_code: Code, $scope: Scope, match_expression: *Match_Expression, expr: *Code_Node) -> bool {
+    body_scope :: #scope_make(scope);
+    
+    // TODO: report that scope_bind does not work properly for overloaded procedures.
+    #scope_bind(body_scope)(Filter_Proc_Context, expr);
+    
+    #if filter_code {
+        #insert,scope() #run generate_filter_proc_body(filter_code);
+    } else {
+        return true;
+    }
 }
 
-// TODO: We need to either handle the case where the provided code is not a quick lambda more gracefully, or provide a compiler error when we are unable to do so.
-//       As it stands now, we are just retuning a null filter proc pointer, which means we silently just do nothing when the user provides invalid filter_code.
-generate_filter_proc_code :: (filter_code: Code) -> Code #compile_time {
+generate_filter_proc_body :: (filter_code: Code) -> Code #compile_time {
     push_allocator(temp);
     auto_release_temp();
     
     filter_code_root := compiler_get_nodes(filter_code);
     
-    // NOTE: This is returning the Code for the literal 'null', not #code,null.
-    if filter_code_root == null return null;
-    
-    if filter_code_root.kind != .PROCEDURE_HEADER {
-        compiler_report("Expected a quick-lambda for filter expression.", loc = get_location(filter_code_root));
-        return null;
-    }
-    
-    lambda_header := filter_code_root.(*Code_Procedure_Header);
-    if !(lambda_header.procedure_flags & .QUICK) {
-        compiler_report("Expected a quick-lambda for filter expression.", loc = get_location(filter_code_root));
-        return null;
-    }
-    
-    lambda_body := lambda_header.body_or_null;
-    assert(lambda_body != null);
-    
-    lambda_block := lambda_body.block;
+    lambda_header, lambda_block := validate_quick_lambda(filter_code_root, .MAKE_RETURN_EXPLICIT | .PARENTHESIZE_BODY_BLOCK);
     
     statements: [..] *Code_Node;
-    array_reserve(*statements, lambda_header.arguments.count + lambda_block.statements.count);
+    array_reserve(*statements, 2 + lambda_header.arguments.count + lambda_block.statements.count);
     
-    match_expression_ident := make_ident("match_expression");
-    
-    get_parameter_proc_expression := compiler_get_nodes(#code __This_Module__.get_extracted_expression_by_name);
-    
+    parameter_idents: [..] *Code_Ident;
+    array_reserve(*parameter_idents, lambda_header.arguments.count);
     for lambda_header.arguments {
         if it.name == "_" then continue;
-        get_parameter_proc_call := make_procedure_call(get_parameter_proc_expression, 
-            .{ match_expression_ident, null },
-            .{ make_string_literal(it.name), null },
-        );
-        parameter_declaration := make_declaration(it.name, null, get_parameter_proc_call);
-        array_add(*statements, parameter_declaration);
+        array_add(*parameter_idents, make_ident(it.name));
     }
     
-    // NOTE: We don't necessarily *need* to remove this flag from the return statement, 
-    //       but if we don't then the return statement will not be visible when viewing the debug output from print_code() below.
+    // Generate code to retrieve the extracted expressions and declare them in scope using their given names.
     {
-        return_statement := lambda_block.statements[lambda_block.statements.count-1].(*Code_Return);
-        if return_statement.kind == .RETURN {
-            return_statement.return_flags &= ~.AUTO_INSERTED_FOR_QUICK_LAMBDA;
+        match_expression_ident := make_ident("match_expression");
+        for parameter_idents {
+            if it.name == "_" then continue;
+            get_parameter_proc_call := make_procedure_call("get_extracted_expression_by_name", 
+                .{ match_expression_ident, null },
+                .{ make_string_literal(it.name), null },
+            );
+            parameter_declaration := make_declaration(it.name, null, get_parameter_proc_call);
+            array_add(*statements, parameter_declaration);
         }
     }
-    array_add(*statements, ..lambda_block.statements);
+    
+    insert_scope_ident := make_ident("body_scope");
+    
+    scope_binds := New(Code_Directive_Bind_Scope);
+    scope_binds.scope_argument = insert_scope_ident;
+    scope_binds.idents = parameter_idents;
+    array_add(*statements, scope_binds);
+    
+    array_add(*statements, compiler_get_nodes(#code using Filter_Proc_Context;));
+    
+    insert := New(Code_Directive_Insert);
+    insert.scope_redirection = insert_scope_ident;
+    insert.expression = make_directive_code(lambda_block);
+    array_add(*statements, insert);
     
     body_block := New(Code_Block);
     body_block.block_type = .IMPERATIVE;
     body_block.statements = statements;
     
-    header := compiler_get_nodes(#code
-        (match_expression: *__This_Module__.Match_Expression, expr: *Code_Node) -> bool { }
-    ).(*Code_Procedure_Header);
-    
-    header.body_or_null = New(Code_Procedure_Body);
-    header.body_or_null.header = header;
-    header.body_or_null.block = body_block;
-    
-    // log("----- generated filter proc -----");
-    // print_code(header);
-    // log("------------------------------");
-    return compiler_get_code(header);
+    log("----- generated filter proc -----");
+    print_code(body_block);
+    log("------------------------------");
+    return compiler_get_code(body_block);
 }
 
 get_extracted_expression_by_name :: (match_expression: *Match_Expression, name: string) -> *Code_Node {

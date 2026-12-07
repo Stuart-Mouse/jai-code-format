@@ -460,6 +460,14 @@ sprint_code :: (root: *Code_Node) -> string {
 //     return false;
 // }
 
+
+ident_defines_polymorph_variable :: (node: *Code_Node) -> bool {
+    if node.kind != .IDENT then return false;
+    
+    ident := node.(*Code_Ident);
+    return ident.flags & .DEFINES_POLYMORPH_VARIABLE == .DEFINES_POLYMORPH_VARIABLE;
+}
+
 is_cast :: (code: *Code_Node, to: Type, from: Type) -> bool {
     if code.kind != .CAST  return false;
     using code_cast := code.(*Code_Cast);

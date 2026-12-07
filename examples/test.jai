@@ -5,10 +5,10 @@
 #import "Compiler";
 
 // #import "Utils";
-#import "Code_Format";
+#import "Code_Format"()(DEBUG=true);
 Program_Print :: #import "Program_Print";
 
-// NOTE: The use of #run,stallable everywhere is simply for debugging purposes.
+// NOTE: The use of  everywhere is simply for debugging purposes.
 //       In principle, there's no reason why most calls to format_code should need to be stallable, but the compiler does not give very good errors when a #run fails which is not stallable.
 
 main :: () {
@@ -16,10 +16,10 @@ main :: () {
     // NOTE: Please ignore the the `true` member in each of the format rules for now, I will explain the reason for this later on.
     //       I will hopefully be improving the API sooner rather than later and this should become optional.
     print("\nSimple Substitution:\n");
-    #insert #run,stallable 
+    #insert  
         format_code(#code print_eval(a + b),
-            { (#code a), 3, #code,null },
-            { (#code b), 5, #code,null },
+            { match = (#code a), insert = 3 },
+            { match = (#code b), insert = 5 },
         );
     
     {
@@ -35,9 +35,9 @@ main :: () {
         // One should note that this would not likely be feasible with more complex type expressions, so this is a bit of a contrived case.
         print("\nSum Floats:\n");
         {
-            sum_floats :: #insert #run,stallable 
+            sum_floats :: #insert  
                 format_code(code_of(sum), 
-                    { int, float, #code,null }, 
+                    { match = int, insert = float }, 
                 );
             
             numbers := float.[ 1, 2.5, 3.25 ];
@@ -56,16 +56,16 @@ main :: () {
         // Then in the replacement expression, we swap the operands and change the operation to subtraction.
         
         print("\nWildcards Example 1:\n");
-        #insert #run,stallable 
+        #insert  
             format_code(#code print_eval(3 + 7),
-                { (#code `a + `b), (#code b - a), #code,null }
+                { match = (#code `a + `b), insert = (#code b - a) }
             );
         
         print("\nNegative Sum:\n");
         {
-            negative_sum :: #insert #run,stallable 
+            negative_sum :: #insert  
                 format_code(code_of(sum), 
-                    { (#code `a += `b), (#code a -= b), #code,null }
+                    { match = (#code `a += `b), insert = (#code a -= b) }
                 );
             
             numbers := int.[ 1, 2, 3, 4, 5 ];
@@ -82,32 +82,32 @@ main :: () {
     //       There are a lot of weird little edge cases and API design things that will need to get ironed out over time...
     
     print("\nMatching Against Literals:\n");
-    #insert #run,stallable 
+    #insert  
         format_code(#code {
                 print_eval(1 + 1);
                 print_eval(1 + 2);
                 print_eval(2 + 2);
             },
-            { (#code `a + 2), (#code a + 3), #code,null }, 
+            { match = (#code `a + 2), insert = (#code a + 3) }, 
         );
     
     print("\nMatching Binary Minus:\n");
-    #insert #run,stallable 
+    #insert  
         format_code(#code {
                 print_eval(6 + 1);
                 print_eval(6 - 1);
             },
-            { (#code `a - `b), (#code `a - (`b * 2)), #code,null }, 
+            { match = (#code `a - `b), insert = (#code `a - (`b * 2)) }, 
         );
     
     print("\nMatching Unary Minus:\n");
-    #insert #run,stallable 
+    #insert  
         format_code(#code {
                 value := 5;
                 print_eval(+value);
                 print_eval(-value);
             },
-            { (#code -`a), (#code ~`a), #code,null }, 
+            { match = (#code -`a), insert = (#code ~`a) }, 
         );
     
     
@@ -115,7 +115,7 @@ main :: () {
     // TODO: Match a compound declaration
     
     print("\nMatching a Simple Cast:\n");
-    #insert #run,stallable 
+    #insert  
         format_code(#code {
                 value    := 5;
                 as_float := cast(float) value;
@@ -123,14 +123,14 @@ main :: () {
                 print_eval(type_of(as_float));
                 print_eval(type_of(as_u16));
             },
-            { (#code cast(float) `a), (#code cast(float64) `a), #code,null }, 
+            { match = (#code cast(float) `a), insert = (#code cast(float64) `a) }, 
         );
     
     
     /*
         Now here's an exciting feature: filter expressions!
         
-        That `true` member in the format rule struct that I previously asked you to ignore is for a filter expression that will be checked each time a potential match is found.
+        That `#code,null` member in the format rule struct that I previously asked you to ignore is for a filter expression that will be checked each time a potential match is found.
         This match expression must be passed in the form of a quick lambda, in which the arguments are the wildcard identifiers used in the match expression.
         You don't have to use all of the wildcards in the filter expression's signature, only the ones you want to inspect, so think of it as more of a capture list.
         Inside the filter expression the wildcard identifiers are of type `*Code_Node` so you can recursively inspect them and use whatever criteria you wish to determine if the expression is a match.
@@ -151,15 +151,17 @@ main :: () {
             print_eval(artichoke);
         }
         
-        bar :: #insert #run,stallable
+        LETTER_TO_MATCH :: "a";
+        
+        bar :: #insert 
             format_code(code_of(foo),
                 { 
-                    (#code `a), 
-                    (#code `a * 2), 
+                    match  = (#code `a), 
+                    insert = (#code `a * 2), 
                     
                     // This will ensure that `apple` is our only match, 
                     // since it is the only identifier starting with `a` that corresponds to an integer.
-                    a => is_integer(a) && ident_begins_with(a, "a")
+                    filter = a => is_integer(a) && ident_begins_with(a, LETTER_TO_MATCH)
                 }, 
             );
         
@@ -189,16 +191,16 @@ main :: () {
             }
         }
         
-        bar :: #insert #run,stallable
+        bar :: #insert 
             format_code(code_of(foo),
                 { 
-                    (#code cast(`T) `a), 
-                    (#code floor_float_to_int(a, T)), 
+                    match  = (#code cast(`T) `a), 
+                    insert = (#code floor_float_to_int(a, T)), 
                     
                     // In many cases, one may want to root of the extracted expression rather than only the wildcard subexpressions.
                     // For this, you can just use use the reserved identifier 'expr'.
                     // In this case we use expr to check the cast node itself, rather than `T or `a.
-                    _ => is_cast(expr, to = .INTEGER, from = .FLOAT)
+                    filter = _ => is_cast(expr, to = .INTEGER, from = .FLOAT)
                 }, 
             );
         
@@ -246,12 +248,27 @@ main :: () {
         
         TODO: build an operator precedence lookup table and add logic to Program_Print to respect operator precedence by automatically inserting parentheses where required.
     */ 
-    #insert #run,stallable 
+    #insert  
         format_code(#code print_eval(1 + 2 + 3),
             { (#code `a + `b), (#code b - a), #code,null }, 
         );
     
     
+    // Specialize a polymorphic procedure manually, sort of.
+    // This test case was moreso just to show that you can use code_of to get teh code of even polymorphic procedures.
+    {
+        to_bool :: (t: $T) -> bool {
+            return ifx t then true else false;
+        }
+        
+        int_to_bool :: #insert 
+            format_code(code_of(to_bool),
+                { (#code `a), (#code int), a => ident_defines_polymorph_variable(a) }
+            );
+        
+        print_eval(int_to_bool(5));
+        print_eval(int_to_bool(0));
+    }
 }
 
 #run {
@@ -288,7 +305,7 @@ print_eval :: ($code: Code) #expand {
     Otherwise any user who wants to debug manually constructed code nodes using program_print will have to manually track operator precedence and set the .IS_PARENTHESIZED flag himself.
 */
 
-// #run,stallable {
+//  {
 //     expression := compiler_get_nodes( 3 - (2 - 1) );
     
 //     builder: String_Builder;
