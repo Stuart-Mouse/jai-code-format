@@ -200,6 +200,7 @@ make_if_case :: (condition: *Code_Node, cases: [] *Code_Case) -> *Code_If {
         block.block_type       = .IMPERATIVE;
         block.owning_statement = code_if;
         block.statements       = cast,force([]*Code_Node) cases;
+        block.node_flags |= .IS_PARENTHESIZED;
         for cases {
             // NOTE: I have no idea why, but it seems to be the case that the then blocks of case statements point to the first statement of the then block as their owning statement.
             // it.then_block.owning_statement = it.then_block.statements[0];
